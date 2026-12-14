@@ -2,10 +2,13 @@
 
 **Search once. See where it streams across *your* services.**
 
+Live site: **https://nibalslim.github.io/onescreen/** — just open it, no
+download, no account, no API key.
+
 OneScreen is a unified streaming finder: tell it which services you pay for
 (Netflix, Disney+, Prime Video, Max, Apple TV+, Hulu, Paramount+, Peacock,
-Shahid, OSN+), search any movie or show once, and instantly see where it
-streams, rents, or buys in Lebanon — with the services you already have
+Shahid, OSN+), search a movie or show once, and instantly see where it
+streams, rents, or buys in your country — with the services you already have
 highlighted. Keep one watchlist for everything, and let "Pick for me" end
 the nightly scroll.
 
@@ -16,45 +19,47 @@ service's own app.
 
 ## Features
 
+- **Real data, zero setup** — a catalog of ~1,650 popular movies and shows
+  with real posters, IMDb ratings, and stream/rent/buy offers, baked into
+  the site. Search just works.
+- **Country detection + picker** — availability differs by country, so
+  OneScreen detects yours (timezone/language) and lets you switch between
+  Lebanon, US, UK, UAE, Saudi Arabia, Egypt, Qatar, Kuwait, France,
+  Germany, Canada, and Australia. Offers shown are that country's real offers.
 - **My services picker** — tap the services you subscribe to; saved in your browser
-- **Universal search** — movies and TV in one search, with posters and ratings
-- **Where to watch** — stream / rent / buy availability for Lebanon (via TMDB / JustWatch), your services highlighted with a ✓
+- **Universal search** — movies and TV in one search, ranked by match
+- **Where to watch** — stream / rent / buy with deep links, your services
+  highlighted with a ✓; honest "Not streaming in <country>" when it isn't
 - **"Only my services" filter** — hide anything you can't already watch
-- **Trending wall** — what's hot this week across everything
+- **Trending wall** — what's popular right now
 - **One watchlist** — saved locally, no account needed
-- **🎲 Pick for me** — random choice from your watchlist when you can't decide
-- **Demo mode** — with no API key the app still loads with sample data and setup instructions
+- **Pick for me** — random choice from your watchlist when you can't decide
 
-## Getting started
+## How the data works
+
+Availability data comes from [JustWatch](https://www.justwatch.com). Their
+API doesn't allow browser calls, so the catalog is fetched ahead of time and
+shipped with the site as compressed chunks in `public/catalog/`:
+
+```bash
+node scripts/fetch-catalog.mjs        # refresh catalog (popular + famous titles, 12 countries)
+npm run build                         # rebuild the site
+```
+
+Run the fetch script whenever you want fresher availability, then redeploy.
+
+## Getting started (development)
 
 You need [Node.js](https://nodejs.org) 18+.
 
 ```bash
-git clone https://github.com/<your-username>/onescreen.git
+git clone https://github.com/Nibalslim/onescreen.git
 cd onescreen
 npm install
-cp .env.example .env   # then paste your TMDB API key into .env
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173).
-
-### TMDB API key (free)
-
-1. Create a free account at [themoviedb.org](https://www.themoviedb.org)
-2. Go to **Settings → API** and request an API key (choose "Developer")
-3. Copy the **API Key (v3 auth)** into `.env`:
-
-```
-VITE_TMDB_API_KEY=your_key_here
-```
-
-Restart `npm run dev` after editing `.env`. Without a key, OneScreen runs in
-demo mode with sample titles so you can still explore the UI.
-
-> ⚠️ A `VITE_` key is embedded in the built frontend, so treat it as public:
-> fine for personal use and demos, but for a public deployment put the TMDB
-> calls behind a small backend/proxy so the key stays secret.
+Open the URL Vite prints (usually http://localhost:5173). No API key needed.
 
 ## Build for production
 
@@ -64,25 +69,22 @@ npm run preview   # serve the production build locally
 ```
 
 The `dist/` folder is a static site — deploy it anywhere (GitHub Pages,
-Netlify, Vercel, Cloudflare Pages).
+Netlify, Vercel, Cloudflare Pages). The live site is hosted free on
+GitHub Pages.
 
-## How it works
+## Stack
 
-- **Stack:** Vite + React + TypeScript, no backend, no accounts
-- **Data:** [TMDB API](https://developer.themoviedb.org) — `/search/multi`,
-  `/trending/all/week`, and `/watch/providers` (region `LB`)
-- **State:** your services and watchlist live in `localStorage`
-- **Availability** comes from TMDB's JustWatch-powered provider data;
-  tapping a service opens that service's own site to play
+- Vite + React + TypeScript, no backend, no accounts
+- Catalog: JustWatch data, gzip-compressed, searched client-side
+- State: your services, watchlist, and country live in `localStorage`
 
 ## Roadmap
 
 - [ ] "Leaving soon" alerts for watchlist titles
 - [ ] New-episode notifications for followed shows
-- [ ] Region picker (not just Lebanon)
+- [ ] More countries and a bigger catalog
 - [ ] Price comparison for rent/buy
 - [ ] Shareable watchlists
-- [ ] Backend proxy so the API key never ships to the browser
 - [ ] PWA / installable app
 
 ## License
