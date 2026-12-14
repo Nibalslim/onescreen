@@ -1,61 +1,11 @@
 import type { Availability, Provider, Title } from './types'
 
 /**
- * Real catalog data, fetched from JustWatch (Lebanon + 11 more countries)
+ * Real catalog data, fetched from JustWatch (12 countries of offers;
+ * live search covers all 139 — see countries.ts)
  * by scripts/fetch-catalog.mjs and shipped as compressed chunks in
  * public/catalog/. No API key, no account — search just works.
  */
-
-export const COUNTRIES: { code: string; name: string }[] = [
-  { code: 'LB', name: 'Lebanon' },
-  { code: 'US', name: 'United States' },
-  { code: 'GB', name: 'United Kingdom' },
-  { code: 'AE', name: 'UAE' },
-  { code: 'SA', name: 'Saudi Arabia' },
-  { code: 'EG', name: 'Egypt' },
-  { code: 'QA', name: 'Qatar' },
-  { code: 'KW', name: 'Kuwait' },
-  { code: 'FR', name: 'France' },
-  { code: 'DE', name: 'Germany' },
-  { code: 'CA', name: 'Canada' },
-  { code: 'AU', name: 'Australia' },
-]
-
-export const countryName = (code: string) =>
-  COUNTRIES.find((c) => c.code === code)?.name ?? code
-
-const TZ_COUNTRY: Record<string, string> = {
-  'Asia/Beirut': 'LB',
-  'Asia/Dubai': 'AE',
-  'Asia/Riyadh': 'SA',
-  'Africa/Cairo': 'EG',
-  'Asia/Qatar': 'QA',
-  'Asia/Kuwait': 'KW',
-  'Europe/London': 'GB',
-  'Europe/Paris': 'FR',
-  'Europe/Berlin': 'DE',
-  'America/Toronto': 'CA',
-  'America/Vancouver': 'CA',
-  'Australia/Sydney': 'AU',
-  'Australia/Melbourne': 'AU',
-  'Australia/Perth': 'AU',
-  'Australia/Brisbane': 'AU',
-}
-
-/** Best-effort country detection: timezone first, then browser language. */
-export function detectCountry(): string {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-    if (tz && TZ_COUNTRY[tz]) return TZ_COUNTRY[tz]
-    if (tz?.startsWith('America/')) return 'US'
-    if (tz?.startsWith('Australia/')) return 'AU'
-  } catch {
-    /* ignore */
-  }
-  const region = navigator.language?.split('-')[1]?.toUpperCase()
-  if (region && COUNTRIES.some((c) => c.code === region)) return region
-  return 'LB'
-}
 
 interface RawCatalog {
   generatedAt: string
