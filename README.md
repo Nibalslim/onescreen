@@ -2,9 +2,6 @@
 
 **Search once. See where it streams across *your* services.**
 
-Live site: **https://nibalslim.github.io/onescreen/** — just open it, no
-download, no account, no API key.
-
 OneScreen is a unified streaming finder: tell it which services you pay for
 (Netflix, Disney+, Prime Video, Max, Apple TV+, Hulu, Paramount+, Peacock,
 Shahid, OSN+), search a movie or show once, and instantly see where it
@@ -17,36 +14,60 @@ play their content, so OneScreen is the smart layer on top — discovery,
 availability, and one watchlist — and playback deep-links into each
 service's own app.
 
+## How search works (exactly)
+
+Availability data comes from [JustWatch](https://www.justwatch.com). Their
+API needs no key but blocks direct browser calls (no CORS headers), so there
+are two modes:
+
+- **Live search (Vercel deployment)** — `api/search.js` is a serverless
+  function that proxies JustWatch server-side. Every search and the trending
+  wall query JustWatch in real time: any title, not a fixed list.
+- **Catalog fallback (GitHub Pages)** — GitHub Pages can't run server code,
+  so that copy searches a baked-in snapshot of ~1,650 popular titles
+  (`public/catalog/`, fetched by `scripts/fetch-catalog.mjs`). The site
+  detects when live search is unavailable and shows a note saying it is
+  showing catalog results.
+
+Current live site: **https://nibalslim.github.io/onescreen/** (catalog
+fallback mode until the Vercel deployment below is done).
+
+## Deploy live search on Vercel (free)
+
+1. Go to [vercel.com](https://vercel.com) and sign in with GitHub.
+2. **Add New → Project**, import the `onescreen` repository.
+3. Framework preset **Vite** (auto-detected; `vercel.json` already sets the
+   build command and output). Click **Deploy**.
+
+That's it — the `/api/search` function deploys automatically with the site,
+no keys or environment variables needed. Search on the Vercel URL is live.
+
+Optionally, point the GitHub Pages copy at the Vercel function by building
+with `VITE_API_BASE=https://<your-vercel-domain>`; the function sends CORS
+headers so cross-origin calls work.
+
 ## Features
 
-- **Real data, zero setup** — a catalog of ~1,650 popular movies and shows
-  with real posters, IMDb ratings, and stream/rent/buy offers, baked into
-  the site. Search just works.
+- **Live search** — any movie/show, queried in real time (Vercel mode)
 - **Country detection + picker** — availability differs by country, so
   OneScreen detects yours (timezone/language) and lets you switch between
   Lebanon, US, UK, UAE, Saudi Arabia, Egypt, Qatar, Kuwait, France,
   Germany, Canada, and Australia. Offers shown are that country's real offers.
 - **My services picker** — tap the services you subscribe to; saved in your browser
-- **Universal search** — movies and TV in one search, ranked by match
 - **Where to watch** — stream / rent / buy with deep links, your services
   highlighted with a ✓; honest "Not streaming in <country>" when it isn't
+- **Trailers** — Watch trailer button on every title (YouTube)
 - **"Only my services" filter** — hide anything you can't already watch
-- **Trending wall** — what's popular right now
+- **Trending wall** — what's popular right now, per country
 - **One watchlist** — saved locally, no account needed
 - **Pick for me** — random choice from your watchlist when you can't decide
 
-## How the data works
-
-Availability data comes from [JustWatch](https://www.justwatch.com). Their
-API doesn't allow browser calls, so the catalog is fetched ahead of time and
-shipped with the site as compressed chunks in `public/catalog/`:
+## Refreshing the catalog fallback
 
 ```bash
-node scripts/fetch-catalog.mjs        # refresh catalog (popular + famous titles, 12 countries)
+node scripts/fetch-catalog.mjs        # re-fetch snapshot (popular + famous titles, 12 countries)
 npm run build                         # rebuild the site
 ```
-
-Run the fetch script whenever you want fresher availability, then redeploy.
 
 ## Getting started (development)
 
@@ -59,30 +80,22 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173). No API key needed.
-
-## Build for production
-
-```bash
-npm run build     # outputs dist/
-npm run preview   # serve the production build locally
-```
-
-The `dist/` folder is a static site — deploy it anywhere (GitHub Pages,
-Netlify, Vercel, Cloudflare Pages). The live site is hosted free on
-GitHub Pages.
+Note: plain `vite dev` has no `/api/search`, so local dev uses the catalog
+fallback. To test live search locally, run `npx vercel dev` instead, or call
+the handler in `api/search.js` directly from Node.
 
 ## Stack
 
-- Vite + React + TypeScript, no backend, no accounts
-- Catalog: JustWatch data, gzip-compressed, searched client-side
+- Vite + React + TypeScript frontend
+- `api/search.js` — Vercel serverless proxy to JustWatch GraphQL (no key)
+- Catalog fallback: JustWatch snapshot, gzip-compressed, searched client-side
 - State: your services, watchlist, and country live in `localStorage`
 
 ## Roadmap
 
 - [ ] "Leaving soon" alerts for watchlist titles
 - [ ] New-episode notifications for followed shows
-- [ ] More countries and a bigger catalog
+- [ ] More countries
 - [ ] Price comparison for rent/buy
 - [ ] Shareable watchlists
 - [ ] PWA / installable app
