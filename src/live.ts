@@ -76,3 +76,48 @@ export async function livePopular(country: string): Promise<Title[]> {
   const results = await fetchLive({ popular: '1', country })
   return results.map((r) => toTitle(r, country))
 }
+
+export interface Suggestion {
+  id: string
+  name: string
+  year: string
+  type: 'movie' | 'tv'
+  posterUrl: string | null
+  rating: number | null
+}
+
+const norm = (s: string) =>
+  s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim()
+
+/** Re-rank suggestions so exact/prefix matches beat merely-popular ones. */
+export function rankSuggestions(list: Suggestion[], query: string): Suggestion[] {
+  const q = norm(query)
+  const score = (s: Suggestion) => {
+    const name = norm(s.name)
+    let base = 0
+    if (name === q) base = 100
+    else if (name.startsWith(q)) base = 80
+    else if (name.split(' ').some((w) => w.startsWith(q))) base = 60
+    else if (name.includes(q)) base = 40
+    return base + (s.rating ?? 0)
+  }
+  return [...list].sort((a, b) => score(b) - score(a))
+}
+
+/** Live autocomplete suggestions (lightweight: no offers). */
+export async function liveSuggest(query: string, country: string): Promise<Suggestion[]> {
+  const qs = new URLSearchParams({ suggest: '1', q: query, country })
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(`${API_BASE}/api/search?${qs}`, { signal: controller.signal })
+    if (!res.ok) throw new Error(`Suggest responded ${res.status}`)
+    const json = (await res.json()) as { source?: string; results?: Suggestion[] }
+    if (json.source !== 'justwatch-live' || !Array.isArray(json.results)) {
+      throw new Error('Unexpected suggest response')
+    }
+    return rankSuggestions(json.results, query)
+  } finally {
+    clearTimeout(timeout)
+  }
+}
