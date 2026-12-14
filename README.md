@@ -48,11 +48,13 @@ headers so cross-origin calls work.
 
 ## Features
 
-- **Live search** — any movie/show, queried in real time (Vercel mode)
+- **Live search with autocomplete** — any movie/show, queried in real time (Vercel mode); YouTube-style suggestions with posters as you type, keyboard navigation included
 - **Country detection + picker** — availability differs by country, so
   OneScreen detects yours (timezone/language) and lets you switch between
-  Lebanon, US, UK, UAE, Saudi Arabia, Egypt, Qatar, Kuwait, France,
-  Germany, Canada, and Australia. Offers shown are that country's real offers.
+  all 139 countries JustWatch supports (searchable picker, flag + name,
+  detected country pinned). Offers shown are that country's real offers.
+  The GitHub Pages catalog snapshot only carries offers for 12 countries
+  and says so when you pick another one.
 - **My services picker** — tap the services you subscribe to; saved in your browser
 - **Where to watch** — stream / rent / buy with deep links, your services
   highlighted with a ✓; honest "Not streaming in <country>" when it isn't
@@ -95,7 +97,6 @@ the handler in `api/search.js` directly from Node.
 
 - [ ] "Leaving soon" alerts for watchlist titles
 - [ ] New-episode notifications for followed shows
-- [ ] More countries
 - [ ] Price comparison for rent/buy
 - [ ] Shareable watchlists
 - [ ] PWA / installable app
