@@ -517,10 +517,22 @@ function Detail({
               )}
             </p>
             <p className="overview">{title.overview || 'No overview available.'}</p>
-            <button className={inWatchlist ? 'btn-primary on' : 'btn-primary'} onClick={onToggleWatchlist}>
-              {Icon.bookmark(inWatchlist)}
-              {inWatchlist ? 'In your watchlist' : 'Add to watchlist'}
-            </button>
+            <div className="detail-actions">
+              <a
+                className="btn-trailer"
+                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                  `${title.name} ${title.year} official trailer`,
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {Icon.logo} Watch trailer
+              </a>
+              <button className={inWatchlist ? 'btn-primary on' : 'btn-primary'} onClick={onToggleWatchlist}>
+                {Icon.bookmark(inWatchlist)}
+                {inWatchlist ? 'In your watchlist' : 'Add to watchlist'}
+              </button>
+            </div>
           </div>
         </div>
         <div className="detail-avail">
