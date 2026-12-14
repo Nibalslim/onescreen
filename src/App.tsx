@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Availability, Provider, Title } from './types'
 import { SERVICES, isOnMyServices, serviceForProvider } from './services'
-import { availability, hasApiKey, logoUrl, posterUrl, searchTitles, trendingTitles } from './tmdb'
+import { COUNTRIES, availabilityFor, countryName, detectCountry, loadCatalog, searchCatalog } from './catalog'
 
 const LS_SERVICES = 'onescreen.services'
-const LS_WATCHLIST = 'onescreen.watchlist'
+const LS_WATCHLIST = 'onescreen.watchlist.v2'
+const LS_COUNTRY = 'onescreen.country'
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -23,7 +24,7 @@ function save(key: string, value: unknown) {
   }
 }
 
-const keyOf = (t: Title) => `${t.mediaType}:${t.id}`
+const keyOf = (t: Title) => t.id
 
 const Icon = {
   logo: (
@@ -73,74 +74,34 @@ export default function App() {
   const [myServices, setMyServices] = useState<string[]>(() => load(LS_SERVICES, ['netflix', 'disney', 'prime']))
   const [watchlist, setWatchlist] = useState<Title[]>(() => load(LS_WATCHLIST, []))
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Title[] | null>(null)
-  const [trending, setTrending] = useState<Title[]>([])
+  const [catalog, setCatalog] = useState<Title[]>([])
+  const [country, setCountry] = useState<string>(() => load(LS_COUNTRY, detectCountry()))
   const [onlyMine, setOnlyMine] = useState(false)
   const [selected, setSelected] = useState<Title | null>(null)
   const [picked, setPicked] = useState<Title | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [availCache, setAvailCache] = useState<Record<string, Availability>>({})
-  const searchSeq = useRef(0)
   const watchlistRef = useRef<HTMLElement>(null)
 
   useEffect(() => save(LS_SERVICES, myServices), [myServices])
   useEffect(() => save(LS_WATCHLIST, watchlist), [watchlist])
+  useEffect(() => save(LS_COUNTRY, country), [country])
 
   useEffect(() => {
-    trendingTitles()
-      .then(setTrending)
-      .catch(() => setError('Could not load trending titles. Check your TMDB API key.'))
+    setLoading(true)
+    loadCatalog()
+      .then(setCatalog)
+      .catch(() => setError('Could not load the catalog. Check your connection and refresh.'))
+      .finally(() => setLoading(false))
   }, [])
 
-  const ensureAvailability = useCallback(
-    async (titles: Title[]) => {
-      const missing = titles.filter((t) => !(keyOf(t) in availCache))
-      if (missing.length === 0) return
-      const entries = await Promise.all(
-        missing.map(async (t) => {
-          try {
-            return [keyOf(t), await availability(t)] as const
-          } catch {
-            return [keyOf(t), { stream: [], rent: [], buy: [], link: null }] as const
-          }
-        }),
-      )
-      setAvailCache((prev) => ({ ...prev, ...Object.fromEntries(entries) }))
-    },
-    [availCache],
-  )
-
-  useEffect(() => {
-    void ensureAvailability([...(results ?? trending), ...watchlist])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, trending, watchlist])
-
-  useEffect(() => {
+  const results = useMemo(() => {
     const q = query.trim()
-    if (!q) {
-      setResults(null)
-      return
-    }
-    const seq = ++searchSeq.current
-    setLoading(true)
-    const timer = setTimeout(() => {
-      searchTitles(q)
-        .then((r) => {
-          if (searchSeq.current === seq) {
-            setResults(r)
-            setError(null)
-          }
-        })
-        .catch(() => {
-          if (searchSeq.current === seq) setError('Search failed. Check your connection and TMDB API key.')
-        })
-        .finally(() => {
-          if (searchSeq.current === seq) setLoading(false)
-        })
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [query])
+    if (!q || catalog.length === 0) return null
+    return searchCatalog(catalog, q)
+  }, [query, catalog])
+
+  const trending = useMemo(() => catalog.slice(0, 48), [catalog])
 
   const toggleService = (id: string) =>
     setMyServices((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]))
@@ -161,11 +122,8 @@ export default function App() {
   const shown = useMemo(() => {
     const list = results ?? trending
     if (!onlyMine) return list
-    return list.filter((t) => {
-      const a = availCache[keyOf(t)]
-      return a !== undefined && isOnMyServices(a.stream, myServices)
-    })
-  }, [results, trending, onlyMine, availCache, myServices])
+    return list.filter((t) => isOnMyServices(availabilityFor(t, country).stream, myServices))
+  }, [results, trending, onlyMine, country, myServices])
 
   const searching = results !== null
 
@@ -192,6 +150,20 @@ export default function App() {
               </button>
             )}
           </div>
+          <label className="nav-country">
+            <span className="nav-country-label">Country</span>
+            <select
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              aria-label="Country for availability"
+            >
+              {COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             className="nav-watchlist"
             onClick={() => watchlistRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -207,7 +179,7 @@ export default function App() {
         <div className="intro">
           <h1>Everything you subscribe to, one search.</h1>
           <p>
-            Find where a movie or show is streaming in Lebanon across your services — no passwords, playback
+            Find where a movie or show is streaming in {countryName(country)} across your services — no passwords, playback
             opens in each service's own app.
           </p>
         </div>
@@ -256,7 +228,7 @@ export default function App() {
         <section aria-label="Titles">
           <div className="section-head">
             <h2>{searching ? `Results for “${query.trim()}”` : 'Trending this week'}</h2>
-            <span className="section-sub">{searching ? `${shown.length} found` : 'Availability for Lebanon'}</span>
+            <span className="section-sub">{searching ? `${shown.length} found` : `Availability for ${countryName(country)}`}</span>
           </div>
           {loading ? (
             <div className="grid" aria-busy="true">
@@ -272,8 +244,10 @@ export default function App() {
             <div className="empty">
               <p>
                 {onlyMine
-                  ? 'Nothing here streams on your selected services. Add more services or turn the filter off.'
-                  : 'No titles found. Try another search.'}
+                  ? `Nothing here streams on your selected services in ${countryName(country)}. Add more services or turn the filter off.`
+                  : searching
+                    ? 'Not in the catalog yet. Try another title — the catalog covers the most popular movies and shows.'
+                    : 'Loading the catalog…'}
               </p>
             </div>
           ) : (
@@ -282,8 +256,9 @@ export default function App() {
                 <TitleCard
                   key={keyOf(t)}
                   title={t}
-                  availability={availCache[keyOf(t)]}
+                  availability={availabilityFor(t, country)}
                   myServices={myServices}
+                  country={country}
                   inWatchlist={inWatchlist(t)}
                   onOpen={() => setSelected(t)}
                   onToggleWatchlist={() => toggleWatchlist(t)}
@@ -320,8 +295,9 @@ export default function App() {
                 <TitleCard
                   key={keyOf(t)}
                   title={t}
-                  availability={availCache[keyOf(t)]}
+                  availability={availabilityFor(t, country)}
                   myServices={myServices}
+                  country={country}
                   inWatchlist
                   onOpen={() => setSelected(t)}
                   onToggleWatchlist={() => toggleWatchlist(t)}
@@ -338,11 +314,8 @@ export default function App() {
             <span className="brand-mark">{Icon.logo}</span> OneScreen
           </span>
           <p>
-            Availability data for Lebanon via TMDB / JustWatch. OneScreen never asks for your streaming
-            passwords — watching always happens in the service's own app.
-            {!hasApiKey && (
-              <> Currently showing sample data — add a free TMDB API key (see the README) for the live catalog.</>
-            )}
+            Availability data via JustWatch, shown for {countryName(country)}. OneScreen never asks for
+            your streaming passwords — watching always happens in the service's own app.
           </p>
         </div>
       </footer>
@@ -350,8 +323,9 @@ export default function App() {
       {selected && (
         <Detail
           title={selected}
-          availability={availCache[keyOf(selected)]}
+          availability={availabilityFor(selected, country)}
           myServices={myServices}
+          country={country}
           inWatchlist={inWatchlist(selected)}
           onToggleWatchlist={() => toggleWatchlist(selected)}
           onClose={() => setSelected(null)}
@@ -362,7 +336,7 @@ export default function App() {
 }
 
 function Poster({ title }: { title: Title }) {
-  const url = posterUrl(title.posterPath, 'w500')
+  const url = title.posterUrl
   if (url) return <img className="poster" src={url} alt={`${title.name} poster`} loading="lazy" />
   return (
     <div className="poster poster-empty" aria-hidden="true">
@@ -383,10 +357,9 @@ function ProviderBadges({ providers, myServices }: { providers: Provider[]; mySe
       {sorted.slice(0, 3).map((p) => {
         const svc = serviceForProvider(p)
         const mine = svc !== undefined && myServices.includes(svc.id)
-        const logo = logoUrl(p.logoPath)
         return (
-          <span key={p.providerId} className={mine ? 'badge mine' : 'badge'} title={p.providerName}>
-            {logo ? <img src={logo} alt="" /> : <span className="badge-dot" style={{ background: svc?.color ?? '#666' }} />}
+          <span key={p.providerName} className={mine ? 'badge mine' : 'badge'} title={p.providerName}>
+            <span className="badge-dot" style={{ background: svc?.color ?? '#666' }} />
             {svc?.name ?? p.providerName}
             {mine && Icon.check}
           </span>
@@ -401,13 +374,15 @@ function TitleCard({
   title,
   availability: avail,
   myServices,
+  country,
   inWatchlist,
   onOpen,
   onToggleWatchlist,
 }: {
   title: Title
-  availability?: Availability
+  availability: Availability
   myServices: string[]
+  country: string
   inWatchlist: boolean
   onOpen: () => void
   onToggleWatchlist: () => void
@@ -441,14 +416,10 @@ function TitleCard({
           <span className="meta-dot" />
           {title.mediaType === 'movie' ? 'Movie' : 'TV series'}
         </p>
-        {avail ? (
-          avail.stream.length > 0 ? (
-            <ProviderBadges providers={avail.stream} myServices={myServices} />
-          ) : (
-            <p className="meta meta-dim">Not streaming in Lebanon</p>
-          )
+        {avail.stream.length > 0 ? (
+          <ProviderBadges providers={avail.stream} myServices={myServices} />
         ) : (
-          <p className="meta meta-dim">Checking availability…</p>
+          <p className="meta meta-dim">Not streaming in {countryName(country)}</p>
         )}
       </button>
     </article>
@@ -464,26 +435,26 @@ function ProviderRow({ label, providers, myServices }: { label: string; provider
         {providers.map((p) => {
           const svc = serviceForProvider(p)
           const mine = svc !== undefined && myServices.includes(svc.id)
-          const logo = logoUrl(p.logoPath)
+          const href = p.url ?? svc?.homeUrl
           const inner = (
             <>
-              {logo ? <img src={logo} alt="" /> : <span className="badge-dot" style={{ background: svc?.color ?? '#666' }} />}
+              <span className="badge-dot" style={{ background: svc?.color ?? '#666' }} />
               {svc?.name ?? p.providerName}
               {mine && Icon.check}
             </>
           )
-          return svc ? (
+          return href ? (
             <a
-              key={p.providerId}
+              key={p.providerName}
               className={mine ? 'badge badge-lg mine' : 'badge badge-lg'}
-              href={svc.homeUrl}
+              href={href}
               target="_blank"
               rel="noreferrer"
             >
               {inner}
             </a>
           ) : (
-            <span key={p.providerId} className="badge badge-lg">
+            <span key={p.providerName} className="badge badge-lg">
               {inner}
             </span>
           )
@@ -497,13 +468,15 @@ function Detail({
   title,
   availability: avail,
   myServices,
+  country,
   inWatchlist,
   onToggleWatchlist,
   onClose,
 }: {
   title: Title
-  availability?: Availability
+  availability: Availability
   myServices: string[]
+  country: string
   inWatchlist: boolean
   onToggleWatchlist: () => void
   onClose: () => void
@@ -551,12 +524,14 @@ function Detail({
           </div>
         </div>
         <div className="detail-avail">
-          <h3>Where to watch in Lebanon</h3>
-          {!avail && <p className="meta meta-dim">Checking availability…</p>}
-          {avail && avail.stream.length === 0 && avail.rent.length === 0 && avail.buy.length === 0 && (
-            <p className="meta meta-dim">Not available to stream, rent or buy in Lebanon right now.</p>
+          <h3>Where to watch in {countryName(country)}</h3>
+          {avail.stream.length === 0 && avail.rent.length === 0 && avail.buy.length === 0 && (
+            <p className="meta meta-dim">
+              Not available to stream, rent or buy in {countryName(country)} right now. Try another
+              country above — availability differs by region.
+            </p>
           )}
-          {avail && (
+          {(
             <>
               <ProviderRow label="Stream" providers={avail.stream} myServices={myServices} />
               <ProviderRow label="Rent" providers={avail.rent} myServices={myServices} />
@@ -564,11 +539,6 @@ function Detail({
               <p className="avail-note">
                 Checked services are ones you already pay for. Selecting a service opens its own site to play.
               </p>
-              {avail.link && (
-                <a className="btn-text" href={avail.link} target="_blank" rel="noreferrer">
-                  Full availability &amp; deep links {Icon.external}
-                </a>
-              )}
             </>
           )}
         </div>
