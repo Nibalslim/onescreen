@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Availability, Provider, Title } from './types'
 import { SERVICES, isOnMyServices, serviceForProvider } from './services'
-import { COUNTRIES, availabilityFor, countryName, detectCountry, loadCatalog, searchCatalog } from './catalog'
-import { livePopular, liveSearch } from './live'
+import { availabilityFor, loadCatalog, searchCatalog } from './catalog'
+import { CATALOG_COUNTRIES, COUNTRIES, countryName, detectCountry, flagEmoji } from './countries'
+import { livePopular, liveSearch, liveSuggest, rankSuggestions, type Suggestion } from './live'
 
 const LS_SERVICES = 'onescreen.services'
 const LS_WATCHLIST = 'onescreen.watchlist.v2'
@@ -189,6 +190,24 @@ export default function App() {
     setPicked(next)
   }
 
+  const pickSuggestion = (sug: Suggestion) => {
+    // Open the title directly: fetch full live result (with offers) by name
+    // and match the id; fall back to catalog copy, then to a plain search.
+    liveSearch(sug.name, country)
+      .then((titles) => {
+        const match = titles.find((t) => t.id === sug.id) ?? titles[0]
+        if (match) {
+          setSelected(match)
+          setDataSource('live')
+        } else setQuery(sug.name)
+      })
+      .catch(() => {
+        const local = catalog.find((t) => t.id === sug.id)
+        if (local) setSelected(local)
+        else setQuery(sug.name)
+      })
+  }
+
   const shown = useMemo(() => {
     const list = results ?? trending
     if (!onlyMine) return list
@@ -205,35 +224,15 @@ export default function App() {
             <span className="brand-mark">{Icon.logo}</span>
             <span className="brand-name">OneScreen</span>
           </a>
-          <div className="nav-search">
-            <span className="nav-search-icon">{Icon.search}</span>
-            <input
-              type="search"
-              placeholder="Search movies & shows"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search titles"
-            />
-            {query && (
-              <button className="nav-search-clear" onClick={() => setQuery('')} aria-label="Clear search">
-                {Icon.close}
-              </button>
-            )}
-          </div>
-          <label className="nav-country">
-            <span className="nav-country-label">Country</span>
-            <select
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              aria-label="Country for availability"
-            >
-              {COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SearchBox
+            query={query}
+            setQuery={setQuery}
+            country={country}
+            catalog={catalog}
+            ensureCatalog={ensureCatalog}
+            onPick={pickSuggestion}
+          />
+          <CountryPicker country={country} setCountry={setCountry} />
           <button
             className="nav-watchlist"
             onClick={() => watchlistRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -263,6 +262,8 @@ export default function App() {
         {dataSource === 'catalog' && (
           <div className="notice" role="status">
             Live search unavailable here — showing catalog results (a snapshot of popular titles).
+            {!CATALOG_COUNTRIES.has(country) &&
+              ` The catalog has no availability data for ${countryName(country)}, so titles will show as not streaming there — live search covers all ${COUNTRIES.length} countries.`}
           </div>
         )}
 
@@ -641,6 +642,275 @@ function Detail({
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Highlight the part of a suggestion matching what was typed. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const q = query.trim().toLowerCase()
+  const i = q ? text.toLowerCase().indexOf(q) : -1
+  if (i < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark className="suggest-mark">{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  )
+}
+
+/**
+ * Search box with YouTube-style autocomplete: as you type, a dropdown of
+ * matching titles (poster, year, rating). Live suggestions from
+ * /api/search?suggest=1; on GitHub Pages they come from the baked catalog.
+ * Keyboard: up/down to move, Enter to open, Escape to close.
+ */
+function SearchBox({
+  query,
+  setQuery,
+  country,
+  catalog,
+  ensureCatalog,
+  onPick,
+}: {
+  query: string
+  setQuery: (q: string) => void
+  country: string
+  catalog: Title[]
+  ensureCatalog: () => void
+  onPick: (s: Suggestion) => void
+}) {
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const requestId = useRef(0)
+
+  useEffect(() => {
+    const q = query.trim()
+    if (q.length < 2) {
+      setSuggestions([])
+      setOpen(false)
+      return
+    }
+    const id = ++requestId.current
+    const timer = setTimeout(() => {
+      liveSuggest(q, country)
+        .then((list) => {
+          if (requestId.current !== id) return
+          setSuggestions(list.slice(0, 8))
+          setActive(-1)
+          setOpen(true)
+        })
+        .catch(() => {
+          if (requestId.current !== id) return
+          ensureCatalog()
+          const local = searchCatalog(catalog, q, 8).map((t) => ({
+            id: t.id,
+            name: t.name,
+            year: t.year,
+            type: t.mediaType,
+            posterUrl: t.posterUrl,
+            rating: t.rating,
+          }))
+          setSuggestions(rankSuggestions(local, q))
+          setActive(-1)
+          setOpen(true)
+        })
+    }, 180)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, country, catalog])
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [])
+
+  const choose = (s: Suggestion) => {
+    setOpen(false)
+    setQuery(s.name)
+    onPick(s)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!open || suggestions.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActive((a) => (a + 1) % suggestions.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActive((a) => (a - 1 + suggestions.length) % suggestions.length)
+    } else if (e.key === 'Enter' && active >= 0) {
+      e.preventDefault()
+      choose(suggestions[active])
+    } else if (e.key === 'Escape') {
+      setOpen(false)
+    }
+  }
+
+  return (
+    <div className="nav-search" ref={boxRef}>
+      <span className="nav-search-icon">{Icon.search}</span>
+      <input
+        type="search"
+        placeholder="Search movies & shows"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onFocus={() => suggestions.length > 0 && setOpen(true)}
+        onKeyDown={onKeyDown}
+        aria-label="Search titles"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="search-suggestions"
+        aria-activedescendant={active >= 0 ? `suggestion-${active}` : undefined}
+        autoComplete="off"
+      />
+      {query && (
+        <button className="nav-search-clear" onClick={() => setQuery('')} aria-label="Clear search">
+          {Icon.close}
+        </button>
+      )}
+      {open && suggestions.length > 0 && (
+        <ul className="suggest" id="search-suggestions" role="listbox" aria-label="Search suggestions">
+          {suggestions.map((s, i) => (
+            <li key={s.id} id={`suggestion-${i}`} role="option" aria-selected={i === active}>
+              <button
+                className={i === active ? 'suggest-item active' : 'suggest-item'}
+                onMouseEnter={() => setActive(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(s)}
+              >
+                {s.posterUrl ? (
+                  <img className="suggest-poster" src={s.posterUrl} alt="" loading="lazy" />
+                ) : (
+                  <span className="suggest-poster suggest-poster-empty" aria-hidden="true" />
+                )}
+                <span className="suggest-text">
+                  <span className="suggest-name">
+                    <Highlight text={s.name} query={query} />
+                  </span>
+                  <span className="suggest-meta">
+                    {s.year}
+                    {s.year && <span className="meta-dot" />}
+                    {s.type === 'movie' ? 'Movie' : 'TV series'}
+                    {s.rating && (
+                      <>
+                        <span className="meta-dot" />
+                        <span className="suggest-rating">
+                          {Icon.star} {s.rating.toFixed(1)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Country picker for all 139 JustWatch countries: searchable dropdown,
+ * flag + name, alphabetical, detected country pinned at the top.
+ */
+function CountryPicker({
+  country,
+  setCountry,
+}: {
+  country: string
+  setCountry: (c: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState('')
+  const detected = useMemo(() => detectCountry(), [])
+  const boxRef = useRef<HTMLDivElement>(null)
+  const filterRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [])
+
+  useEffect(() => {
+    if (open) filterRef.current?.focus()
+    else setFilter('')
+  }, [open])
+
+  const f = filter.trim().toLowerCase()
+  const matches = COUNTRIES.filter(
+    (c) => !f || c.name.toLowerCase().includes(f) || c.code.toLowerCase() === f,
+  )
+  const pinned = COUNTRIES.find((c) => c.code === detected)
+
+  const choose = (code: string) => {
+    setCountry(code)
+    setOpen(false)
+  }
+
+  const row = (c: { code: string; name: string }, note?: string) => (
+    <li key={c.code + (note ?? '')}>
+      <button
+        className={c.code === country ? 'country-item selected' : 'country-item'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => choose(c.code)}
+      >
+        <span className="country-flag" aria-hidden="true">{flagEmoji(c.code)}</span>
+        <span className="country-name">{c.name}</span>
+        {note && <span className="country-note">{note}</span>}
+        {c.code === country && <span className="country-check">{Icon.check}</span>}
+      </button>
+    </li>
+  )
+
+  return (
+    <div className="nav-country" ref={boxRef}>
+      <span className="nav-country-label">Country</span>
+      <button
+        className="country-btn"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Country for availability: ${countryName(country)}`}
+      >
+        <span className="country-flag" aria-hidden="true">{flagEmoji(country)}</span>
+        <span className="country-btn-name">{countryName(country)}</span>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="country-menu">
+          <div className="country-filter">
+            <span className="nav-search-icon">{Icon.search}</span>
+            <input
+              ref={filterRef}
+              type="search"
+              placeholder="Search countries"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+              aria-label="Search countries"
+              autoComplete="off"
+            />
+          </div>
+          <ul className="country-list" role="listbox" aria-label="Countries">
+            {!f && pinned && row(pinned, 'Detected')}
+            {matches.map((c) => row(c))}
+            {matches.length === 0 && <li className="country-empty">No country matches “{filter}”</li>}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
