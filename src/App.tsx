@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Availability, Provider, Title } from './types'
 import { SERVICES, isOnMyServices, serviceForProvider } from './services'
 import { COUNTRIES, availabilityFor, countryName, detectCountry, loadCatalog, searchCatalog } from './catalog'
+import { livePopular, liveSearch } from './live'
 
 const LS_SERVICES = 'onescreen.services'
 const LS_WATCHLIST = 'onescreen.watchlist.v2'
@@ -80,28 +81,97 @@ export default function App() {
   const [selected, setSelected] = useState<Title | null>(null)
   const [picked, setPicked] = useState<Title | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  // 'live' = /api/search answered; 'catalog' = live API unreachable here
+  // (e.g. GitHub Pages) so results come from the baked-in catalog.
+  const [dataSource, setDataSource] = useState<'live' | 'catalog' | null>(null)
+  const [liveResults, setLiveResults] = useState<Title[] | null>(null)
+  const [liveTrending, setLiveTrending] = useState<Title[] | null>(null)
   const watchlistRef = useRef<HTMLElement>(null)
+  const catalogRequested = useRef(false)
 
   useEffect(() => save(LS_SERVICES, myServices), [myServices])
   useEffect(() => save(LS_WATCHLIST, watchlist), [watchlist])
   useEffect(() => save(LS_COUNTRY, country), [country])
 
-  useEffect(() => {
-    setLoading(true)
+  const ensureCatalog = () => {
+    if (catalogRequested.current) return
+    catalogRequested.current = true
     loadCatalog()
       .then(setCatalog)
       .catch(() => setError('Could not load the catalog. Check your connection and refresh.'))
-      .finally(() => setLoading(false))
-  }, [])
+  }
+
+  // Trending: live first, catalog fallback.
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    livePopular(country)
+      .then((titles) => {
+        if (cancelled) return
+        setLiveTrending(titles)
+        setDataSource('live')
+      })
+      .catch(() => {
+        if (cancelled) return
+        setLiveTrending(null)
+        setDataSource('catalog')
+        ensureCatalog()
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [country])
+
+  // Search: live first (debounced), catalog fallback.
+  useEffect(() => {
+    const q = query.trim()
+    if (!q) {
+      setLiveResults(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    const timer = setTimeout(() => {
+      liveSearch(q, country)
+        .then((titles) => {
+          if (cancelled) return
+          setLiveResults(titles)
+          setDataSource('live')
+        })
+        .catch(() => {
+          if (cancelled) return
+          setLiveResults(null)
+          setDataSource('catalog')
+          ensureCatalog()
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false)
+        })
+    }, 350)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, country])
 
   const results = useMemo(() => {
     const q = query.trim()
-    if (!q || catalog.length === 0) return null
+    if (!q) return null
+    if (liveResults !== null) return liveResults
+    if (catalog.length === 0) return null
     return searchCatalog(catalog, q)
-  }, [query, catalog])
+  }, [query, liveResults, catalog])
 
-  const trending = useMemo(() => catalog.slice(0, 48), [catalog])
+  const trending = useMemo(
+    () => liveTrending ?? catalog.slice(0, 48),
+    [liveTrending, catalog],
+  )
 
   const toggleService = (id: string) =>
     setMyServices((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]))
@@ -190,6 +260,12 @@ export default function App() {
           </div>
         )}
 
+        {dataSource === 'catalog' && (
+          <div className="notice" role="status">
+            Live search unavailable here — showing catalog results (a snapshot of popular titles).
+          </div>
+        )}
+
         <section className="services" aria-label="My services">
           <div className="services-head">
             <h2>Your services</h2>
@@ -228,7 +304,11 @@ export default function App() {
         <section aria-label="Titles">
           <div className="section-head">
             <h2>{searching ? `Results for “${query.trim()}”` : 'Trending this week'}</h2>
-            <span className="section-sub">{searching ? `${shown.length} found` : `Availability for ${countryName(country)}`}</span>
+            <span className="section-sub">
+              {searching
+                ? `${shown.length} found${dataSource === 'live' ? ' · live results' : ''}`
+                : `Availability for ${countryName(country)}`}
+            </span>
           </div>
           {loading ? (
             <div className="grid" aria-busy="true">
@@ -246,8 +326,10 @@ export default function App() {
                 {onlyMine
                   ? `Nothing here streams on your selected services in ${countryName(country)}. Add more services or turn the filter off.`
                   : searching
-                    ? 'Not in the catalog yet. Try another title — the catalog covers the most popular movies and shows.'
-                    : 'Loading the catalog…'}
+                    ? dataSource === 'live'
+                      ? `No results for “${query.trim()}”. Check the spelling or try another title.`
+                      : 'Not in the catalog yet. Try another title — the catalog covers the most popular movies and shows.'
+                    : 'Loading…'}
               </p>
             </div>
           ) : (
@@ -314,8 +396,12 @@ export default function App() {
             <span className="brand-mark">{Icon.logo}</span> OneScreen
           </span>
           <p>
-            Availability data via JustWatch, shown for {countryName(country)}. OneScreen never asks for
-            your streaming passwords — watching always happens in the service's own app.
+            Availability data via JustWatch, shown for {countryName(country)}
+            {dataSource === 'live'
+              ? ', searched live on every query.'
+              : ' from a catalog snapshot (live search needs the Vercel deployment).'}{' '}
+            OneScreen never asks for your streaming passwords — watching always happens in the
+            service's own app.
           </p>
         </div>
       </footer>
