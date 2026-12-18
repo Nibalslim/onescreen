@@ -30,8 +30,16 @@ const keyOf = (t: Title) => t.id
 
 const Icon = {
   logo: (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <path d="M8.5 5.5v13l10.5-6.5z" fill="currentColor" />
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <rect x="1.5" y="9" width="12" height="12" rx="2.4" fill="#40bcf4" />
+      <rect x="6" y="6" width="12" height="12" rx="2.4" fill="#00e054" stroke="#14181c" strokeWidth="1.5" />
+      <rect x="10.5" y="3" width="12" height="12" rx="2.4" fill="#ff8000" stroke="#14181c" strokeWidth="1.5" />
+    </svg>
+  ),
+  play: (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M10 8.5v7l6-3.5z" fill="currentColor" stroke="none" />
     </svg>
   ),
   search: (
@@ -79,6 +87,8 @@ export default function App() {
   const [catalog, setCatalog] = useState<Title[]>([])
   const [country, setCountry] = useState<string>(() => load(LS_COUNTRY, detectCountry()))
   const [onlyMine, setOnlyMine] = useState(false)
+  const [showAllServices, setShowAllServices] = useState(false)
+  const [serviceFilter, setServiceFilter] = useState('')
   const [selected, setSelected] = useState<Title | null>(null)
   const [picked, setPicked] = useState<Title | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -174,6 +184,11 @@ export default function App() {
     [liveTrending, catalog],
   )
 
+  const heroPosters = useMemo(
+    () => trending.filter((t) => t.posterUrl).slice(0, 14),
+    [trending],
+  )
+
   const toggleService = (id: string) =>
     setMyServices((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]))
 
@@ -216,6 +231,17 @@ export default function App() {
 
   const searching = results !== null
 
+  const PREVIEW_SERVICES = 14
+  const visibleServices = useMemo(() => {
+    const selectedIds = new Set(myServices)
+    const base = showAllServices
+      ? SERVICES
+      : SERVICES.filter((s, i) => i < PREVIEW_SERVICES || selectedIds.has(s.id))
+    const f = serviceFilter.trim().toLowerCase()
+    if (!showAllServices || !f) return base
+    return base.filter((s) => s.name.toLowerCase().includes(f))
+  }, [showAllServices, myServices, serviceFilter])
+
   return (
     <div className="app">
       <header className="nav">
@@ -245,31 +271,31 @@ export default function App() {
       </header>
 
       <main className="page">
-        <div className="intro">
-          <h1>Everything you subscribe to, one search.</h1>
-          <p>
-            Find where a movie or show is streaming in {countryName(country)} across your services — no passwords, playback
-            opens in each service's own app.
-          </p>
-        </div>
-
-        {error && (
-          <div className="notice error" role="alert">
-            {error}
+        <section className="hero" aria-label="Introduction">
+          <div className="hero-wall" aria-hidden="true">
+            {heroPosters.map((t) => (
+              <img key={keyOf(t)} src={t.posterUrl!} alt="" />
+            ))}
           </div>
-        )}
-
-        {dataSource === 'catalog' && (
-          <div className="notice" role="status">
-            Live search unavailable here — showing catalog results (a snapshot of popular titles).
-            {!CATALOG_COUNTRIES.has(country) &&
-              ` The catalog has no availability data for ${countryName(country)}, so titles will show as not streaming there — live search covers all ${COUNTRIES.length} countries.`}
+          <div className="hero-shade" aria-hidden="true" />
+          <div className="hero-inner">
+            <span className="hero-kicker">Streaming guide · {countryName(country)}</span>
+            <h1>Find where everything streams.</h1>
+            <p>
+              Search once to see where a movie or show is available across your services — with the ones you already
+              pay for highlighted.
+            </p>
           </div>
-        )}
+        </section>
 
         <section className="services" aria-label="My services">
           <div className="services-head">
-            <h2>Your services</h2>
+            <div className="services-title">
+              <h2>Your services</h2>
+              <span className="services-count">
+                {myServices.length} of {SERVICES.length}
+              </span>
+            </div>
             <div className="switch-row">
               <span>Only what's on mine</span>
               <button
@@ -283,8 +309,26 @@ export default function App() {
               </button>
             </div>
           </div>
+          {showAllServices && (
+            <div className="services-filter">
+              <span className="services-filter-icon">{Icon.search}</span>
+              <input
+                type="search"
+                placeholder="Find a service…"
+                value={serviceFilter}
+                onChange={(e) => setServiceFilter(e.target.value)}
+                aria-label="Filter services"
+                autoComplete="off"
+              />
+              {serviceFilter && (
+                <button className="services-filter-clear" onClick={() => setServiceFilter('')} aria-label="Clear service filter">
+                  {Icon.close}
+                </button>
+              )}
+            </div>
+          )}
           <div className="chips">
-            {SERVICES.map((s) => {
+            {visibleServices.map((s) => {
               const on = myServices.includes(s.id)
               return (
                 <button
@@ -299,8 +343,35 @@ export default function App() {
                 </button>
               )
             })}
+            {visibleServices.length === 0 && (
+              <span className="chips-empty">No services match “{serviceFilter.trim()}”.</span>
+            )}
+            <button
+              className="services-toggle"
+              onClick={() => {
+                setShowAllServices(!showAllServices)
+                if (showAllServices) setServiceFilter('')
+              }}
+              aria-expanded={showAllServices}
+            >
+              {showAllServices ? 'Show fewer' : `Show all ${SERVICES.length} services`}
+            </button>
           </div>
         </section>
+
+        {error && (
+          <div className="notice error" role="alert">
+            {error}
+          </div>
+        )}
+
+        {dataSource === 'catalog' && (
+          <div className="notice" role="status">
+            Live search unavailable here — showing catalog results (a snapshot of popular titles).
+            {!CATALOG_COUNTRIES.has(country) &&
+              ` The catalog has no availability data for ${countryName(country)}, so titles will show as not streaming there — live search covers all ${COUNTRIES.length} countries.`}
+          </div>
+        )}
 
         <section aria-label="Titles">
           <div className="section-head">
@@ -360,8 +431,9 @@ export default function App() {
           </div>
           {picked && watchlist.some((w) => keyOf(w) === keyOf(picked)) && (
             <div className="picked">
-              <span>
-                Tonight: <strong>{picked.name}</strong>
+              <span className="picked-text">
+                <span className="picked-label">Tonight</span>
+                <strong>{picked.name}</strong>
               </span>
               <button className="btn-text" onClick={() => setSelected(picked)}>
                 See where to watch
@@ -479,7 +551,6 @@ function TitleCard({
       <div className="card-poster-wrap">
         <button className="card-poster-btn" onClick={onOpen} aria-label={`Where to watch ${title.name}`}>
           <Poster title={title} />
-          <span className="card-shade" />
         </button>
         {title.rating && (
           <span className="rating-badge" aria-label={`Rated ${title.rating.toFixed(1)} out of 10`}>
@@ -613,7 +684,7 @@ function Detail({
                 target="_blank"
                 rel="noreferrer"
               >
-                {Icon.logo} Watch trailer
+                {Icon.play} Watch trailer
               </a>
               <button className={inWatchlist ? 'btn-primary on' : 'btn-primary'} onClick={onToggleWatchlist}>
                 {Icon.bookmark(inWatchlist)}
@@ -875,7 +946,6 @@ function CountryPicker({
 
   return (
     <div className="nav-country" ref={boxRef}>
-      <span className="nav-country-label">Country</span>
       <button
         className="country-btn"
         onClick={() => setOpen(!open)}
