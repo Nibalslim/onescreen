@@ -3,8 +3,10 @@
 **Search once. See where it streams across *your* services.**
 
 OneScreen is a unified streaming finder: tell it which services you pay for
-(Netflix, Disney+, Prime Video, Max, Apple TV+, Hulu, Paramount+, Peacock,
-Shahid, OSN+), search a movie or show once, and instantly see where it
+from a lineup of 70+ platforms (Netflix, Disney+, Prime Video, Max, Apple TV+,
+Hulu, Paramount+, Peacock, Shahid, OSN+, Crunchyroll, MUBI, STARZPLAY, TOD,
+JioHotstar, ZEE5, Stan, BINGE, Sky/NOW, BBC iPlayer, Canal+, WOW, Showmax and
+more — filterable in the picker), search a movie or show once, and instantly see where it
 streams, rents, or buys in your country — with the services you already have
 highlighted. Keep one watchlist for everything, and let "Pick for me" end
 the nightly scroll.
@@ -29,8 +31,8 @@ are two modes:
   detects when live search is unavailable and shows a note saying it is
   showing catalog results.
 
-Current live site: **https://nibalslim.github.io/onescreen/** (catalog
-fallback mode until the Vercel deployment below is done).
+Current live site: **https://onescreen-inky.vercel.app/** (live search).
+Catalog fallback: https://ns-research-me.github.io/onescreen/
 
 ## Deploy live search on Vercel (free)
 
